@@ -1,0 +1,14 @@
+# Compiled program
+simulator
+simulator.exe
+*.o
+
+# Output each test run writes (expected.txt is kept)
+tests/*/actual.txt
+output_log.txt
+
+# Editor / OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
