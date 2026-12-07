@@ -50,6 +50,7 @@ int now = 0;
 static int ceil_div(int a, int b) { return (a + b - 1) / b; }
 
 /* ===== role 6 - momen: input/output ===== */
+// read with fscanf so stray \r from windows files gets skipped
 
 int load_config(const char *path) { (void)path; return 0; }      // fills cfg, 0 = ok
 int load_processes(const char *path) { (void)path; return 0; }   // fills procs + nprocs, 0 = ok
@@ -109,7 +110,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     if (load_config(argv[1]) != 0 || load_processes(argv[2]) != 0) return 1;
-    out = fopen(argv[3], "w");
+    out = fopen(argv[3], "wb");
     if (!out) return 1;
     mem_init();
     run();
