@@ -1,134 +1,119 @@
-/*
- * CPU Scheduling and Memory Management Simulator
- * Operating Systems (INCS102), Winter 2026, GIU
- *
- * Build: gcc simulator.c -o simulator
- * Run:   ./simulator config.txt processes.txt output_log.txt
- *
- * RULES FOR THIS FILE
- *  - This is the ONLY file we submit. Keep the name exactly simulator.c.
- *  - Only edit your own role's section. Ask the owner before touching theirs.
- *  - main must always compile with the exact command above.
- *  - Do NOT use math.h / ceil(): the official command has no -lm.
- *    Use ceil_div(a, b) below instead.
- */
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* ======================================================================
- * SHARED CONTRACT (roles 1 and 6) -- DRAFT, agree on the call, then fix
- * ====================================================================== */
-
 #define MAX_PROCS 256
-#define MAX_BLOCKS 512
+#define MAX_BLOCKS 520
 #define PID_LEN 16
 
-typedef enum { ALG_FCFS, ALG_SJF, ALG_SRT, ALG_PRIORITY, ALG_PREEMPTIVE_PRIORITY, ALG_RR } Algorithm;
+typedef enum { FCFS, SJF, SRT, PRIORITY, PREEMPTIVE_PRIORITY, RR } Algorithm;
 
 typedef struct {
-    int ram_size;            /* KB */
-    int os_size;             /* KB, OS occupies [0-os_size] */
+    int ram_size;
+    int os_size;
     Algorithm algorithm;
-    int time_quantum;        /* RR only */
-    int context_switch_time; /* time units */
-    int swap_rate;           /* KB per time unit */
+    int time_quantum;
+    int cs_time;
+    int swap_rate;
 } Config;
 
 typedef struct {
-    char pid[PID_LEN];  /* exactly as in processes.txt, e.g. "P1" */
+    char pid[PID_LEN];
     int arrival;
     int burst;
     int remaining;
-    int priority;       /* lower number = higher priority */
-    int memory_kb;
-    int arrived;        /* 1 once current time >= arrival */
-    int in_ram;         /* 1 if loaded in RAM */
-    int start_addr;     /* valid only if in_ram */
-    int finished;       /* 1 once terminated */
+    int priority;     // lower = more important
+    int mem_kb;
+    int arrived;      // 1 once now >= arrival
+    int finished;
+    int in_ram;
+    int start;        // address in ram, only valid if in_ram
 } Process;
 
 typedef struct {
-    int start;          /* KB */
-    int size;           /* KB, end = start + size */
-    int owner;          /* index into processes[], -1 = hole, -2 = OS */
+    int start;
+    int size;
+    int owner;        // process index, -1 = hole, -2 = os
 } MemBlock;
 
-/* Integer rounding up: ceil(a / b) for positive ints. Use this, not ceil(). */
+// shared state, everyone reads these
+Config cfg;
+Process procs[MAX_PROCS];   // in arrival order, a process = its index here
+int nprocs = 0;
+MemBlock mem[MAX_BLOCKS];   // sorted by address
+int nblocks = 0;
+int rq[MAX_PROCS];          // rr ready queue (process indexes)
+int rq_len = 0;
+FILE *out;                  // the log file
+int now = 0;
+
 static int ceil_div(int a, int b) { return (a + b - 1) / b; }
 
-/* ======================================================================
- * ROLE 6: INPUT AND OUTPUT
- * argv check, config parsing (any order, strip \r), process file parsing,
- * all log-line print helpers. Every line: single spaces, no trailing
- * spaces, ends with "\n".
- * ====================================================================== */
+/* ===== role 6 - momen: input/output ===== */
 
-/* TODO role 6 */
+int load_config(const char *path) { (void)path; return 0; }      // fills cfg, 0 = ok
+int load_processes(const char *path) { (void)path; return 0; }   // fills procs + nprocs, 0 = ok
 
-/* ======================================================================
- * ROLE 4: MEMORY
- * Block list, first fit at the lowest address, hole merging,
- * freeing on termination.
- * ====================================================================== */
+void log_exec(int a, int b, int p) { (void)a; (void)b; (void)p; }
+void log_cs(int a, int b, int from, int to) { (void)a; (void)b; (void)from; (void)to; }
+void log_idle(int a, int b) { (void)a; (void)b; }
+void log_swap_in(int a, int b, int p) { (void)a; (void)b; (void)p; }
+void log_swap_out_in(int a, int b, int victim, int vstart, int p) { (void)a; (void)b; (void)victim; (void)vstart; (void)p; }
+void log_skip(int t, int p) { (void)t; (void)p; }
+void log_term(int t, int p, int hole_start, int hole_end) { (void)t; (void)p; (void)hole_start; (void)hole_end; }
+void log_util(int exec_time, int end_time) { (void)exec_time; (void)end_time; }
 
-/* TODO role 4 */
+/* ===== role 4 - mo hassan: memory ===== */
 
-/* ======================================================================
- * ROLE 8: MEMORY MAP AND RELEASE
- * Memory map block ("Tt: Memory map before Pi executes"),
- * backing store line, termination line with the merged hole.
- * ====================================================================== */
+void mem_init(void) {}                                     // os block + one big hole
+int find_hole(int size) { (void)size; return -1; }        // first hole that fits, -1 if none
+void place(int p, int b) { (void)p; (void)b; }             // put p at the start of hole b
+void free_proc(int p, int *hole_start, int *hole_end) {    // free + merge, gives the merged hole
+    (void)p; *hole_start = 0; *hole_end = 0;
+}
 
-/* TODO role 8 */
+/* ===== role 5 - zyad: swapping ===== */
 
-/* ======================================================================
- * ROLE 5: SWAPPING
- * Can-it-be-loaded check, victim validity + 3 tie-breaks,
- * swap times, swap lines, "cannot be loaded" line.
- * ====================================================================== */
+int find_victim(int p) { (void)p; return -1; }   // best valid victim for p, -1 if none
+int can_load(int p) { (void)p; return 1; }       // 1 if in ram, a hole fits, or a victim exists
+int load_proc(int p, int t) { (void)p; (void)t; return 0; }  // swaps in (and out), logs it, returns time taken
 
-/* TODO role 5 */
+/* ===== role 8 - ahmed: memory map + termination ===== */
 
-/* ======================================================================
- * ROLE 2: SCHEDULING (pick-next functions + tie-breaks)
- * FCFS, SJF, Priority, SRT, Preemptive Priority.
- * Ties: earlier arrival wins.
- * ====================================================================== */
+void print_map(int t, int p) { (void)t; (void)p; }   // "Tt: Memory map before Pi executes" block
+void terminate(int t, int p) { (void)t; (void)p; }   // marks finished, frees memory, logs it
 
-/* TODO role 2 */
+/* ===== role 2 - mohsen: scheduling ===== */
 
-/* ======================================================================
- * ROLE 7: PREEMPTION (SRT and Preemptive Priority)
- * Preemption check each time unit, 1-unit rule after overhead,
- * arrivals during overhead ignored.
- * ====================================================================== */
+// next process for fcfs/sjf/srt/priority/preemptive priority
+// skip[i] = 1 means ignore process i this round, -1 if nothing ready
+int pick_next(const int *skip) { (void)skip; return -1; }
 
-/* TODO role 7 */
+/* ===== role 7 - anas: preemption ===== */
 
-/* ======================================================================
- * ROLE 3: ROUND ROBIN
- * Ready queue, arrivals during overhead, quantum-end ordering,
- * quantum counts execution only.
- * ====================================================================== */
+int should_preempt(int running) { (void)running; return 0; }   // srt/pprio: 1 if someone ready beats running
 
-/* TODO role 3 */
+/* ===== role 3 - omar: round robin ===== */
 
-/* ======================================================================
- * ROLE 1: ENGINE
- * Main time loop, dispatch order (context switch -> swap -> map ->
- * execute), idle lines, termination, CPU utilization.
- * ====================================================================== */
+void rq_push(int p) { (void)p; }                        // add to the back
+void rq_remove(int p) { (void)p; }                      // take out wherever it is
+int rq_first(const int *skip) { (void)skip; return -1; }  // first in queue not skipped, -1 if none
 
-/* TODO role 1 */
+/* ===== role 1 - mo amr: engine ===== */
+
+void run(void) {}   // main time loop, uses everything above
 
 int main(int argc, char *argv[]) {
     if (argc != 4) {
-        fprintf(stderr, "Usage: %s config.txt processes.txt output_log.txt\n", argv[0]);
+        fprintf(stderr, "usage: %s config.txt processes.txt output_log.txt\n", argv[0]);
         return 1;
     }
-    /* TODO: parse inputs (role 6), run simulation (role 1), write log */
+    if (load_config(argv[1]) != 0 || load_processes(argv[2]) != 0) return 1;
+    out = fopen(argv[3], "w");
+    if (!out) return 1;
+    mem_init();
+    run();
+    fclose(out);
     (void)ceil_div;
     return 0;
 }
