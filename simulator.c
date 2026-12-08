@@ -203,9 +203,36 @@ int should_preempt(int running, int ran) { (void)running; (void)ran; return 0; }
 // all the rr rules live here, the engine just calls these when algorithm == RR
 
 // the queue itself (rq[] and rq_len at the top)
-void rq_push(int p) { (void)p; }                          // add to the back
-void rq_remove(int p) { (void)p; }                        // take out wherever it is, keep the rest in order
-int rq_first(const int *skip) { (void)skip; return -1; }  // first in queue not skipped, -1 if none
+void rq_push(int p) {                                      // add to the back
+    for (int i = 0; i < rq_len; i++) {
+        if (rq[i] == p) return;
+    }
+    if (rq_len < MAX_PROCS) {
+        rq[rq_len++] = p;
+    }
+}
+
+void rq_remove(int p) {                                    // take out wherever it is, keep the rest in order
+    for (int i = 0; i < rq_len; i++) {
+        if (rq[i] == p) {
+            for (int j = i; j < rq_len - 1; j++) {
+                rq[j] = rq[j + 1];
+            }
+            rq_len--;
+            return;
+        }
+    }
+}
+
+int rq_first(const int *skip) {                            // first in queue not skipped, -1 if none
+    for (int i = 0; i < rq_len; i++) {
+        int p = rq[i];
+        if (!skip || !skip[p]) {
+            return p;
+        }
+    }
+    return -1;
+}
 
 // engine calls this every time unit t, even during context switch / swap,
 // pushes every process whose arrival == t to the back of the queue
