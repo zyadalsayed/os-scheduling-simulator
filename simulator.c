@@ -236,17 +236,37 @@ int rq_first(const int *skip) {                            // first in queue not
 
 // engine calls this every time unit t, even during context switch / swap,
 // pushes every process whose arrival == t to the back of the queue
-void rr_arrivals(int t) { (void)t; }
+void rr_arrivals(int t) {
+    for (int i = 0; i < nprocs; i++) {
+        if (procs[i].arrival == t) {
+            procs[i].arrived = 1;
+            rq_push(i);
+        }
+    }
+}
 
 // how long p runs this turn: min(quantum, remaining). overhead never counts
-int rr_slice(int p) { (void)p; return 0; }
+int rr_slice(int p) {
+    if (procs[p].remaining < cfg.time_quantum) {
+        return procs[p].remaining;
+    }
+    return cfg.time_quantum;
+}
 
 // p's quantum ended at t and it still has time left:
 // push p back first, THEN the ones arriving exactly at t (they go behind it).
 // engine does NOT call rr_arrivals(t) itself for this t.
 // returns 1 if nobody else is waiting -> p just keeps going, no context switch
 // (engine still prints a new memory map + new execution line)
-int rr_quantum_end(int p, int t) { (void)p; (void)t; return 0; }
+int rr_quantum_end(int p, int t) {
+    rq_push(p);
+    rr_arrivals(t);
+    if (rq[0] == p) {
+        rq_remove(p);
+        return 1;
+    }
+    return 0;
+}
 
 /* ===== role 1 - mo amr: engine ===== */
 
