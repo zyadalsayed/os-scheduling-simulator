@@ -196,10 +196,26 @@ int pick_next(const int *skip) { (void)skip; return -1; }
 int should_preempt(int running) { (void)running; return 0; }   // srt/pprio: 1 if someone ready beats running
 
 /* ===== role 3 - omar: round robin ===== */
+// all the rr rules live here, the engine just calls these when algorithm == RR
 
-void rq_push(int p) { (void)p; }                        // add to the back
-void rq_remove(int p) { (void)p; }                      // take out wherever it is
+// the queue itself (rq[] and rq_len at the top)
+void rq_push(int p) { (void)p; }                          // add to the back
+void rq_remove(int p) { (void)p; }                        // take out wherever it is, keep the rest in order
 int rq_first(const int *skip) { (void)skip; return -1; }  // first in queue not skipped, -1 if none
+
+// engine calls this every time unit t, even during context switch / swap,
+// pushes every process whose arrival == t to the back of the queue
+void rr_arrivals(int t) { (void)t; }
+
+// how long p runs this turn: min(quantum, remaining). overhead never counts
+int rr_slice(int p) { (void)p; return 0; }
+
+// p's quantum ended at t and it still has time left:
+// push p back first, THEN the ones arriving exactly at t (they go behind it).
+// engine does NOT call rr_arrivals(t) itself for this t.
+// returns 1 if nobody else is waiting -> p just keeps going, no context switch
+// (engine still prints a new memory map + new execution line)
+int rr_quantum_end(int p, int t) { (void)p; (void)t; return 0; }
 
 /* ===== role 1 - mo amr: engine ===== */
 
