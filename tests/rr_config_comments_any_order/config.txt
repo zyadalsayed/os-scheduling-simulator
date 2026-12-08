@@ -1,0 +1,10 @@
+# same system as the sample in the spec, written another way:
+# keys in a different order, extra spaces, no spaces, blank lines and # comments
+
+ALGORITHM = RR      # FCFS | SJF | SRT | PRIORITY | PREEMPTIVE_PRIORITY | RR
+SWAP_RATE=10
+RAM_SIZE   =   128  # KB
+
+CONTEXT_SWITCH_TIME = 1   # time units
+OS_SIZE = 48        # KB, the OS occupies [0-48]
+TIME_QUANTUM = 3    # used by RR only

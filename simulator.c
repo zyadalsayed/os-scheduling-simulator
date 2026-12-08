@@ -50,19 +50,120 @@ int now = 0;
 static int ceil_div(int a, int b) { return (a + b - 1) / b; }
 
 /* ===== role 6 - momen: input/output ===== */
-// read with fscanf so stray \r from windows files gets skipped
+// every line is read whole with fgets, then split with sscanf:
+//  - %s and %d skip spaces, so a stray \r from windows files is skipped too
+//  - '#' starts a comment (the spec's own config example has them), so it is cut off first
+//  - a line that does not match (header, blank line) is skipped, the rest still gets read
 
-int load_config(const char *path) { (void)path; return 0; }      // fills cfg, 0 = ok
-int load_processes(const char *path) { (void)path; return 0; }   // fills procs + nprocs, 0 = ok
+int load_config(const char *path) {                        // fills cfg, 0 = ok
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "cannot open %s\n", path); return 1; }
 
-void log_exec(int a, int b, int p) { (void)a; (void)b; (void)p; }
-void log_cs(int a, int b, int from, int to) { (void)a; (void)b; (void)from; (void)to; }
-void log_idle(int a, int b) { (void)a; (void)b; }
-void log_swap_in(int a, int b, int p) { (void)a; (void)b; (void)p; }
-void log_swap_out_in(int a, int b, int victim, int vstart, int p) { (void)a; (void)b; (void)victim; (void)vstart; (void)p; }
-void log_skip(int t, int p) { (void)t; (void)p; }
-void log_term(int t, int p, int hole_start, int hole_end) { (void)t; (void)p; (void)hole_start; (void)hole_end; }
-void log_util(int exec_time, int end_time) { (void)exec_time; (void)end_time; }
+    char line[256], key[64], val[64];
+    int have_algorithm = 0;
+    cfg.time_quantum = 1;                                   // safe defaults
+    cfg.swap_rate = 1;
+    while (fgets(line, sizeof line, f)) {
+        char *hash = strchr(line, '#');
+        if (hash) *hash = '\0';                             // cut the comment off
+        if (sscanf(line, " %63[A-Za-z_] = %63s", key, val) != 2) continue;
+
+        if      (strcmp(key, "RAM_SIZE") == 0)            cfg.ram_size = atoi(val);
+        else if (strcmp(key, "OS_SIZE") == 0)             cfg.os_size = atoi(val);
+        else if (strcmp(key, "TIME_QUANTUM") == 0)        cfg.time_quantum = atoi(val);
+        else if (strcmp(key, "CONTEXT_SWITCH_TIME") == 0) cfg.cs_time = atoi(val);
+        else if (strcmp(key, "SWAP_RATE") == 0)           cfg.swap_rate = atoi(val);
+        else if (strcmp(key, "ALGORITHM") == 0) {
+            have_algorithm = 1;
+            if      (strcmp(val, "FCFS") == 0)                cfg.algorithm = FCFS;
+            else if (strcmp(val, "SJF") == 0)                 cfg.algorithm = SJF;
+            else if (strcmp(val, "SRT") == 0)                 cfg.algorithm = SRT;
+            else if (strcmp(val, "PRIORITY") == 0)            cfg.algorithm = PRIORITY;
+            else if (strcmp(val, "PREEMPTIVE_PRIORITY") == 0) cfg.algorithm = PREEMPTIVE_PRIORITY;
+            else if (strcmp(val, "RR") == 0)                  cfg.algorithm = RR;
+            else have_algorithm = 0;
+        }
+    }
+    fclose(f);
+
+    if (!have_algorithm) { fprintf(stderr, "missing or unknown ALGORITHM in %s\n", path); return 1; }
+    if (cfg.time_quantum < 1) cfg.time_quantum = 1;         // never a 0 quantum
+    if (cfg.swap_rate < 1) cfg.swap_rate = 1;               // never divide by 0
+    return 0;
+}
+
+int load_processes(const char *path) {                     // fills procs + nprocs, 0 = ok
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "cannot open %s\n", path); return 1; }
+
+    char line[256], pid[64];
+    nprocs = 0;
+    while (fgets(line, sizeof line, f)) {
+        Process p;
+        memset(&p, 0, sizeof p);                            // every field starts at 0
+        // the header line ("PID ARRIVAL ...") and blank lines fail this test
+        if (sscanf(line, "%63s %d %d %d %d",
+                   pid, &p.arrival, &p.burst, &p.priority, &p.mem_kb) != 5)
+            continue;
+        if (strlen(pid) >= PID_LEN) { fprintf(stderr, "pid %s is too long\n", pid); fclose(f); return 1; }
+        if (nprocs == MAX_PROCS) { fprintf(stderr, "more than %d processes\n", MAX_PROCS); fclose(f); return 1; }
+        strcpy(p.pid, pid);
+        p.remaining = p.burst;
+        procs[nprocs++] = p;
+    }
+    fclose(f);
+
+    // the file is already sorted by arrival; this stable sort keeps it right if it is not
+    for (int i = 1; i < nprocs; i++) {
+        Process x = procs[i];
+        int j = i - 1;
+        while (j >= 0 && procs[j].arrival > x.arrival) { procs[j + 1] = procs[j]; j--; }
+        procs[j + 1] = x;
+    }
+    return 0;
+}
+
+void log_exec(int a, int b, int p) {
+    fprintf(out, "T%d to T%d: %s executing in [%d-%d]\n",
+            a, b, procs[p].pid, procs[p].start, procs[p].start + procs[p].mem_kb);
+}
+
+void log_cs(int a, int b, int from, int to) {
+    fprintf(out, "T%d to T%d: CPU idle, context switch from %s to %s\n",
+            a, b, procs[from].pid, procs[to].pid);
+}
+
+void log_idle(int a, int b) {
+    fprintf(out, "T%d to T%d: CPU idle, no process ready\n", a, b);
+}
+
+// call it after place(): the new region comes from procs[p].start
+void log_swap_in(int a, int b, int p) {
+    fprintf(out, "T%d to T%d: CPU idle, swap in %s (%d KB) to [%d-%d]\n",
+            a, b, procs[p].pid, procs[p].mem_kb, procs[p].start, procs[p].start + procs[p].mem_kb);
+}
+
+// vstart = where the victim was (it is already freed); p is already placed
+void log_swap_out_in(int a, int b, int victim, int vstart, int p) {
+    fprintf(out, "T%d to T%d: CPU idle, swap out %s (%d KB) from [%d-%d], swap in %s (%d KB) to [%d-%d]\n",
+            a, b, procs[victim].pid, procs[victim].mem_kb, vstart, vstart + procs[victim].mem_kb,
+            procs[p].pid, procs[p].mem_kb, procs[p].start, procs[p].start + procs[p].mem_kb);
+}
+
+void log_skip(int t, int p) {
+    fprintf(out, "T%d: %s cannot be loaded, not enough memory, skipped\n", t, procs[p].pid);
+}
+
+// freeing keeps procs[p].start, so the freed region is still known here
+void log_term(int t, int p, int hole_start, int hole_end) {
+    fprintf(out, "T%d: %s terminated, [%d-%d] freed, hole is now [%d-%d]\n",
+            t, procs[p].pid, procs[p].start, procs[p].start + procs[p].mem_kb, hole_start, hole_end);
+}
+
+void log_util(int exec_time, int end_time) {
+    double util = end_time ? 100.0 * exec_time / end_time : 0.0;   // 100.0 first: no integer division
+    fprintf(out, "CPU utilization = %d/%d = %.2f%%\n", exec_time, end_time, util);
+}
 
 /* ===== role 4 - mo hassan: memory ===== */
 
