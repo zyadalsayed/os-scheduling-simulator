@@ -193,7 +193,11 @@ int pick_next(const int *skip) { (void)skip; return -1; }
 
 /* ===== role 7 - anas: preemption ===== */
 
-int should_preempt(int running) { (void)running; return 0; }   // srt/pprio: 1 if someone ready beats running
+// srt/pprio only. ran = how many units running has executed since it was dispatched.
+// 0 if ran < 1 (a dispatched process always gets at least 1 unit after overhead),
+// else 1 if some ready process beats running (shorter remaining / smaller priority number;
+// a tie never preempts, running arrived first)
+int should_preempt(int running, int ran) { (void)running; (void)ran; return 0; }
 
 /* ===== role 3 - omar: round robin ===== */
 // all the rr rules live here, the engine just calls these when algorithm == RR
@@ -219,7 +223,9 @@ int rr_quantum_end(int p, int t) { (void)p; (void)t; return 0; }
 
 /* ===== role 1 - mo amr: engine ===== */
 
-void run(void) {}   // main time loop, uses everything above
+// main time loop, uses everything above.
+// sets procs[i].arrived = 1 when now reaches its arrival (all algorithms), then for rr also calls rr_arrivals
+void run(void) {}
 
 int main(int argc, char *argv[]) {
     if (argc != 4) {
