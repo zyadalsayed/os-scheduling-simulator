@@ -197,8 +197,23 @@ int pick_next(const int *skip) { (void)skip; return -1; }
 // 0 if ran < 1 (a dispatched process always gets at least 1 unit after overhead),
 // else 1 if some ready process beats running (shorter remaining / smaller priority number;
 // a tie never preempts, running arrived first)
-int should_preempt(int running, int ran) { (void)running; (void)ran; return 0; }
+int should_preempt(int running, int ran) {
+    if (ran < 1) return 0;                                  // 1-unit rule: always run at least 1 unit
+    if (cfg.algorithm != SRT && cfg.algorithm != PREEMPTIVE_PRIORITY)
+        return 0;                                           // only the two preemptive algorithms
 
+    for (int i = 0; i < nprocs; i++) {
+        if (i == running || !procs[i].arrived || procs[i].finished)
+            continue;                                       // only ready processes can preempt
+
+        if (cfg.algorithm == SRT) {
+            if (procs[i].remaining < procs[running].remaining) return 1;   // strictly shorter
+        } else {
+            if (procs[i].priority < procs[running].priority) return 1;     // strictly better
+        }
+    }
+    return 0;                                               // ties never preempt
+}
 /* ===== role 3 - omar: round robin ===== */
 // all the rr rules live here, the engine just calls these when algorithm == RR
 
