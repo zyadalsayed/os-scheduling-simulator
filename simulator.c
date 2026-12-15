@@ -167,11 +167,93 @@ void log_util(int exec_time, int end_time) {
 
 /* ===== role 4 - mo hassan: memory ===== */
 
-void mem_init(void) {}                                     // os block + one big hole
-int find_hole(int size) { (void)size; return -1; }        // first hole that fits, -1 if none
-void place(int p, int b) { (void)p; (void)b; }             // put p at the start of hole b
-void free_proc(int p, int *hole_start, int *hole_end) {    // free + merge, gives the merged hole
-    (void)p; *hole_start = 0; *hole_end = 0;
+void mem_init(void) {
+    mem[0].start = 0;
+    mem[0].size = cfg.os_size;
+    mem[0].owner = -2;
+    nblocks = 1;
+
+    if (cfg.ram_size > cfg.os_size) {
+        mem[1].start = cfg.os_size;
+        mem[1].size = cfg.ram_size - cfg.os_size;
+        mem[1].owner = -1;
+        nblocks = 2;
+    }
+}
+
+int find_hole(int size) {
+    for (int i = 0; i < nblocks; i++) {
+        if (mem[i].owner == -1 && mem[i].size >= size) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void place(int p, int b) {
+    if (p < 0 || p >= MAX_PROCS || b < 0 || b >= nblocks) return;
+    if (mem[b].owner != -1 || mem[b].size < procs[p].mem_kb) return;
+
+    int need = procs[p].mem_kb;
+    int leftover = mem[b].size - need;
+
+    if (leftover > 0) {
+        if (nblocks >= MAX_BLOCKS) return;
+        for (int i = nblocks; i > b + 1; i--) {
+            mem[i] = mem[i - 1];
+        }
+        mem[b + 1].start = mem[b].start + need;
+        mem[b + 1].size = leftover;
+        mem[b + 1].owner = -1;
+        nblocks++;
+    }
+
+    mem[b].size = need;
+    mem[b].owner = p;
+
+    procs[p].in_ram = 1;
+    procs[p].start = mem[b].start;
+}
+
+void free_proc(int p, int *hole_start, int *hole_end) {
+    int b = -1;
+    if (p >= 0 && p < MAX_PROCS) {
+        for (int i = 0; i < nblocks; i++) {
+            if (mem[i].owner == p) {
+                b = i;
+                break;
+            }
+        }
+    }
+    if (b == -1) {
+        if (p >= 0 && p < MAX_PROCS) procs[p].in_ram = 0;
+        if (hole_start) *hole_start = 0;
+        if (hole_end) *hole_end = 0;
+        return;
+    }
+
+    mem[b].owner = -1;
+    procs[p].in_ram = 0;
+
+    if (b + 1 < nblocks && mem[b + 1].owner == -1) {
+        mem[b].size += mem[b + 1].size;
+        for (int i = b + 1; i < nblocks - 1; i++) {
+            mem[i] = mem[i + 1];
+        }
+        nblocks--;
+    }
+
+    if (b > 0 && mem[b - 1].owner == -1) {
+        mem[b - 1].size += mem[b].size;
+        for (int i = b; i < nblocks - 1; i++) {
+            mem[i] = mem[i + 1];
+        }
+        nblocks--;
+        b--;
+    }
+
+    if (hole_start) *hole_start = mem[b].start;
+    if (hole_end) *hole_end = mem[b].start + mem[b].size;
 }
 
 /* ===== role 5 - zyad: swapping ===== */
