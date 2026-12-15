@@ -203,23 +203,70 @@ int should_preempt(int running, int ran) { (void)running; (void)ran; return 0; }
 // all the rr rules live here, the engine just calls these when algorithm == RR
 
 // the queue itself (rq[] and rq_len at the top)
-void rq_push(int p) { (void)p; }                          // add to the back
-void rq_remove(int p) { (void)p; }                        // take out wherever it is, keep the rest in order
-int rq_first(const int *skip) { (void)skip; return -1; }  // first in queue not skipped, -1 if none
+void rq_push(int p) {                                      // add to the back
+    for (int i = 0; i < rq_len; i++) {
+        if (rq[i] == p) return;
+    }
+    if (rq_len < MAX_PROCS) {
+        rq[rq_len++] = p;
+    }
+}
+
+void rq_remove(int p) {                                    // take out wherever it is, keep the rest in order
+    for (int i = 0; i < rq_len; i++) {
+        if (rq[i] == p) {
+            for (int j = i; j < rq_len - 1; j++) {
+                rq[j] = rq[j + 1];
+            }
+            rq_len--;
+            return;
+        }
+    }
+}
+
+int rq_first(const int *skip) {                            // first in queue not skipped, -1 if none
+    for (int i = 0; i < rq_len; i++) {
+        int p = rq[i];
+        if (!skip || !skip[p]) {
+            return p;
+        }
+    }
+    return -1;
+}
 
 // engine calls this every time unit t, even during context switch / swap,
 // pushes every process whose arrival == t to the back of the queue
-void rr_arrivals(int t) { (void)t; }
+void rr_arrivals(int t) {
+    for (int i = 0; i < nprocs; i++) {
+        if (procs[i].arrival == t) {
+            procs[i].arrived = 1;
+            rq_push(i);
+        }
+    }
+}
 
 // how long p runs this turn: min(quantum, remaining). overhead never counts
-int rr_slice(int p) { (void)p; return 0; }
+int rr_slice(int p) {
+    if (procs[p].remaining < cfg.time_quantum) {
+        return procs[p].remaining;
+    }
+    return cfg.time_quantum;
+}
 
 // p's quantum ended at t and it still has time left:
 // push p back first, THEN the ones arriving exactly at t (they go behind it).
 // engine does NOT call rr_arrivals(t) itself for this t.
 // returns 1 if nobody else is waiting -> p just keeps going, no context switch
 // (engine still prints a new memory map + new execution line)
-int rr_quantum_end(int p, int t) { (void)p; (void)t; return 0; }
+int rr_quantum_end(int p, int t) {
+    rq_push(p);
+    rr_arrivals(t);
+    if (rq[0] == p) {
+        rq_remove(p);
+        return 1;
+    }
+    return 0;
+}
 
 /* ===== role 1 - mo amr: engine ===== */
 
