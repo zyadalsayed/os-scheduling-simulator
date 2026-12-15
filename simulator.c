@@ -258,9 +258,59 @@ void free_proc(int p, int *hole_start, int *hole_end) {
 
 /* ===== role 5 - zyad: swapping ===== */
 
-int find_victim(int p) { (void)p; return -1; }   // best valid victim for p, -1 if none
-int can_load(int p) { (void)p; return 1; }       // 1 if in ram, a hole fits, or a victim exists
-int load_proc(int p, int t) { (void)p; (void)t; return 0; }  // swaps in (and out), logs it, returns time taken
+// best valid victim for p, -1 if none
+int find_victim(int p) {
+    int best = -1, best_size = 0, best_adj = 0, best_start = 0;
+
+    for (int i = 0; i < nblocks; i++) {
+        int v = mem[i].owner;
+        if (v < 0 || v == p || !procs[v].in_ram) continue;
+
+        int adj = 0;                                        // holes right before and after it
+        if (i > 0 && mem[i - 1].owner == -1) adj += mem[i - 1].size;
+        if (i + 1 < nblocks && mem[i + 1].owner == -1) adj += mem[i + 1].size;
+        if (mem[i].size + adj < procs[p].mem_kb) continue;
+
+        int size = procs[v].mem_kb;
+        if (best == -1 || size < best_size ||
+            (size == best_size && adj > best_adj) ||
+            (size == best_size && adj == best_adj && mem[i].start < best_start)) {
+            best = v;
+            best_size = size;
+            best_adj = adj;
+            best_start = mem[i].start;
+        }
+    }
+    return best;
+}
+
+// 1 if in ram, a hole fits, or a victim exists. only looks, changes nothing
+int can_load(int p) {
+    if (procs[p].in_ram) return 1;
+    return find_hole(procs[p].mem_kb) != -1 || find_victim(p) != -1;
+}
+
+// swaps in (and out if needed), logs it, returns time taken
+int load_proc(int p, int t) {
+    if (procs[p].in_ram) return 0;
+
+    int b = find_hole(procs[p].mem_kb);
+    if (b != -1) {
+        place(p, b);
+        int time = ceil_div(procs[p].mem_kb, cfg.swap_rate);
+        log_swap_in(t, t + time, p);
+        return time;
+    }
+
+    int v = find_victim(p);
+    int vstart = procs[v].start;
+    int hs, he;
+    free_proc(v, &hs, &he);                                 // victim's region + its holes merge here
+    place(p, find_hole(procs[p].mem_kb));
+    int time = ceil_div(procs[v].mem_kb + procs[p].mem_kb, cfg.swap_rate);
+    log_swap_out_in(t, t + time, v, vstart, p);
+    return time;
+}
 
 /* ===== role 8 - ahmed: memory map + termination ===== */
 
