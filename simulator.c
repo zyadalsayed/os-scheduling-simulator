@@ -483,7 +483,131 @@ int rr_quantum_end(int p, int t) {
 
 // main time loop, uses everything above.
 // sets procs[i].arrived = 1 when now reaches its arrival (all algorithms), then for rr also calls rr_arrivals
-void run(void) {}
+static int arr_done = -1;   // arrivals up to this time are already handled
+
+// marks every process with arrival <= t as arrived (rr: also puts it in the queue, in arrival order)
+static void arrive_upto(int t) {
+    for (int i = 0; i < nprocs; i++) {
+        if (procs[i].arrival > arr_done && procs[i].arrival <= t) {
+            if (cfg.algorithm == RR) rr_arrivals(procs[i].arrival);
+            else procs[i].arrived = 1;
+        }
+    }
+    if (t > arr_done) arr_done = t;
+}
+
+// time of the next arrival after now, -1 if everyone has arrived
+static int next_arrival(void) {
+    int best = -1;
+    for (int i = 0; i < nprocs; i++) {
+        if (!procs[i].arrived && procs[i].arrival > now && (best == -1 || procs[i].arrival < best))
+            best = procs[i].arrival;
+    }
+    return best;
+}
+
+static int select_next(const int *skip) {
+    return cfg.algorithm == RR ? rq_first(skip) : pick_next(skip);
+}
+
+void run(void) {
+    int skip[MAX_PROCS];
+    int last = -1;                 // last process that executed (for context switches)
+    int cont = -1;                 // rr: process that keeps the CPU with no dispatch overhead
+    int done = 0, exec_total = 0, last_term = 0;
+
+    now = 0;
+    arrive_upto(0);
+
+    while (done < nprocs) {
+        int p;
+
+        if (cont != -1) {
+            p = cont;
+            cont = -1;
+        } else {
+            // 1. pick a process, skipping the ones that cannot be loaded
+            memset(skip, 0, sizeof skip);
+            p = -1;
+            for (;;) {
+                int c = select_next(skip);
+                if (c == -1) break;
+                if (can_load(c)) { p = c; break; }
+                log_skip(now, c);
+                skip[c] = 1;
+            }
+
+            // nothing can run: idle until the next arrival
+            if (p == -1) {
+                int na = next_arrival();
+                if (na == -1) break;           // nothing left that could ever run
+                log_idle(now, na);
+                now = na;
+                arrive_upto(now);
+                continue;
+            }
+            if (cfg.algorithm == RR) rq_remove(p);
+
+            // 2. context switch, 3. swapping (both non-preemptive)
+            if (last != -1 && last != p && cfg.cs_time > 0) {
+                log_cs(now, now + cfg.cs_time, last, p);
+                now += cfg.cs_time;
+            }
+            if (!procs[p].in_ram) now += load_proc(p, now);
+            arrive_upto(now);                  // arrivals during the overhead
+        }
+
+        // 4. memory map, then execution
+        print_map(now, p);
+        int start = now;
+        last = p;
+
+        if (cfg.algorithm == RR) {
+            int slice = rr_slice(p);
+            now += slice;
+            procs[p].remaining -= slice;
+            exec_total += slice;
+            log_exec(start, now, p);
+            if (procs[p].remaining == 0) {
+                arrive_upto(now);
+                terminate(now, p);
+                done++;
+                last_term = now;
+            } else {
+                arrive_upto(now - 1);          // arrivals during the quantum go ahead of p
+                if (rr_quantum_end(p, now)) cont = p;
+                arr_done = now;                // rr_quantum_end handled arrivals at now
+            }
+        } else if (cfg.algorithm == SRT || cfg.algorithm == PREEMPTIVE_PRIORITY) {
+            int ran = 0;
+            while (procs[p].remaining > 0) {
+                now++;
+                procs[p].remaining--;
+                exec_total++;
+                ran++;
+                arrive_upto(now);
+                if (procs[p].remaining > 0 && should_preempt(p, ran)) break;
+            }
+            log_exec(start, now, p);
+            if (procs[p].remaining == 0) {
+                terminate(now, p);
+                done++;
+                last_term = now;
+            }
+        } else {                                // FCFS, SJF, PRIORITY: run to the end
+            now += procs[p].remaining;
+            exec_total += procs[p].remaining;
+            procs[p].remaining = 0;
+            log_exec(start, now, p);
+            arrive_upto(now);
+            terminate(now, p);
+            done++;
+            last_term = now;
+        }
+    }
+
+    log_util(exec_total, last_term);
+}
 
 int main(int argc, char *argv[]) {
     if (argc != 4) {
