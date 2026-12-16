@@ -512,11 +512,13 @@ static int select_next(const int *skip) {
 
 void run(void) {
     int skip[MAX_PROCS];
+    int checked[MAX_PROCS];        // srt/pprio: already arrived/considered before or during run
     int last = -1;                 // last process that executed (for context switches)
     int cont = -1;                 // rr: process that keeps the CPU with no dispatch overhead
     int done = 0, exec_total = 0, last_term = 0;
 
     now = 0;
+    arr_done = -1;
     arrive_upto(0);
 
     while (done < nprocs) {
@@ -546,6 +548,7 @@ void run(void) {
                 arrive_upto(now);
                 continue;
             }
+            for (int i = 0; i < nprocs; i++) checked[i] = procs[i].arrived;
             if (cfg.algorithm == RR) rq_remove(p);
 
             // 2. context switch, 3. swapping (both non-preemptive)
@@ -579,6 +582,7 @@ void run(void) {
                 arr_done = now;                // rr_quantum_end handled arrivals at now
             }
         } else if (cfg.algorithm == SRT || cfg.algorithm == PREEMPTIVE_PRIORITY) {
+            int def_t[MAX_PROCS], def_p[MAX_PROCS], ndef = 0;
             int ran = 0;
             while (procs[p].remaining > 0) {
                 now++;
@@ -586,9 +590,32 @@ void run(void) {
                 exec_total++;
                 ran++;
                 arrive_upto(now);
-                if (procs[p].remaining > 0 && should_preempt(p, ran)) break;
+                if (procs[p].remaining > 0) {
+                    if (should_preempt(p, ran)) break;
+                    // record newly arrived processes that would preempt p here but cannot fit in RAM
+                    int cskip[MAX_PROCS];
+                    memset(cskip, 0, sizeof cskip);
+                    for (int i = 0; i < nprocs; i++)
+                        if (checked[i]) cskip[i] = 1;
+                    for (;;) {
+                        int c = pick_next(cskip);
+                        if (c == -1 || c == p) break;
+                        int beats = (cfg.algorithm == SRT)
+                            ? (procs[c].remaining < procs[p].remaining)
+                            : (procs[c].priority < procs[p].priority);
+                        if (!beats) break;
+                        def_t[ndef] = now;
+                        def_p[ndef] = c;
+                        ndef++;
+                        checked[c] = 1;
+                        cskip[c] = 1;
+                    }
+                    for (int i = 0; i < nprocs; i++)
+                        if (procs[i].arrived) checked[i] = 1;
+                }
             }
             log_exec(start, now, p);
+            for (int i = 0; i < ndef; i++) log_skip(def_t[i], def_p[i]);
             if (procs[p].remaining == 0) {
                 terminate(now, p);
                 done++;
