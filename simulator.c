@@ -314,12 +314,11 @@ int load_proc(int p, int t) {
 }
 
 /* ===== role 8 - ahmed: memory map + termination ===== */
- // !! FORMAT: check every string below against tests/<sample>/expected.txt !!
 #define FMT_MAP_HEADER  "T%d: Memory map before %s executes\n"
-#define FMT_MAP_OS      "%d-%d: OS\n"
-#define FMT_MAP_PROC    "%d-%d: %s\n"
-#define FMT_MAP_HOLE    "%d-%d: Hole\n"
-#define FMT_BACKING     "Backing store: "
+#define FMT_MAP_OS      "    [%d-%d] OS %d KB\n"
+#define FMT_MAP_PROC    "    [%d-%d] %s %d KB\n"
+#define FMT_MAP_HOLE    "    [%d-%d] Hole %d KB\n"
+#define FMT_BACKING     "    Backing store: "
 #define BACKING_EMPTY   "empty"
 
 void print_map(int t, int p) {
@@ -327,13 +326,13 @@ void print_map(int t, int p) {
 
     for (int i = 0; i < nblocks; i++) {
         int s = mem[i].start;
-        int e = mem[i].start + mem[i].size - 1;   // inclusive end
+        int e = mem[i].start + mem[i].size;
         if (mem[i].owner == -2)
-            fprintf(out, FMT_MAP_OS, s, e);
+            fprintf(out, FMT_MAP_OS, s, e, mem[i].size);
         else if (mem[i].owner == -1)
-            fprintf(out, FMT_MAP_HOLE, s, e);
+            fprintf(out, FMT_MAP_HOLE, s, e, mem[i].size);
         else
-            fprintf(out, FMT_MAP_PROC, s, e, procs[mem[i].owner].pid);
+            fprintf(out, FMT_MAP_PROC, s, e, procs[mem[i].owner].pid, mem[i].size);
     }
 
     // backing store = arrived, unfinished processes that are not in RAM
@@ -341,7 +340,7 @@ void print_map(int t, int p) {
     int first = 1;
     for (int i = 0; i < nprocs; i++) {
         if (procs[i].arrived && !procs[i].finished && !procs[i].in_ram) {
-            fprintf(out, "%s%s", first ? "" : ", ", procs[i].pid);
+            fprintf(out, "%s%s %d KB", first ? "" : ", ", procs[i].pid, procs[i].mem_kb);
             first = 0;
         }
     }
