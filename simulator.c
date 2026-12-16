@@ -189,7 +189,26 @@ void terminate(int t, int p) { (void)t; (void)p; }   // marks finished, frees me
 
 // next process for fcfs/sjf/srt/priority/preemptive priority
 // skip[i] = 1 means ignore process i this round, -1 if nothing ready
-int pick_next(const int *skip) { (void)skip; return -1; }
+int pick_next(const int *skip) {
+    int best = -1;
+    for(int i = 0; i<nprocs;i++){
+        if(!procs[i].arrived || procs[i].finished || (skip && skip[i])) continue;
+        if(best == -1)
+            best = i;
+        else{
+            if (cfg.algorithm == FCFS) {
+                if(procs[i].arrival < procs[best].arrival) best = i;
+            } else if (cfg.algorithm == SJF) {
+                if(procs[i].burst < procs[best].burst) best = i;
+            } else if (cfg.algorithm == SRT) {
+                if(procs[i].remaining < procs[best].remaining) best = i;
+            } else if (cfg.algorithm == PRIORITY || cfg.algorithm == PREEMPTIVE_PRIORITY) {
+                if(procs[i].priority < procs[best].priority) best = i;
+            }
+        }
+    }
+    return best; 
+}
 
 /* ===== role 7 - anas: preemption ===== */
 
