@@ -314,9 +314,49 @@ int load_proc(int p, int t) {
 }
 
 /* ===== role 8 - ahmed: memory map + termination ===== */
+ // !! FORMAT: check every string below against tests/<sample>/expected.txt !!
+#define FMT_MAP_HEADER  "T%d: Memory map before %s executes\n"
+#define FMT_MAP_OS      "%d-%d: OS\n"
+#define FMT_MAP_PROC    "%d-%d: %s\n"
+#define FMT_MAP_HOLE    "%d-%d: Hole\n"
+#define FMT_BACKING     "Backing store: "
+#define BACKING_EMPTY   "empty"
 
-void print_map(int t, int p) { (void)t; (void)p; }   // "Tt: Memory map before Pi executes" block
-void terminate(int t, int p) { (void)t; (void)p; }   // marks finished, frees memory, logs it
+void print_map(int t, int p) {
+    fprintf(out, FMT_MAP_HEADER, t, procs[p].pid);
+
+    for (int i = 0; i < nblocks; i++) {
+        int s = mem[i].start;
+        int e = mem[i].start + mem[i].size - 1;   // inclusive end
+        if (mem[i].owner == -2)
+            fprintf(out, FMT_MAP_OS, s, e);
+        else if (mem[i].owner == -1)
+            fprintf(out, FMT_MAP_HOLE, s, e);
+        else
+            fprintf(out, FMT_MAP_PROC, s, e, procs[mem[i].owner].pid);
+    }
+
+    // backing store = arrived, unfinished processes that are not in RAM
+    fputs(FMT_BACKING, out);
+    int first = 1;
+    for (int i = 0; i < nprocs; i++) {
+        if (procs[i].arrived && !procs[i].finished && !procs[i].in_ram) {
+            fprintf(out, "%s%s", first ? "" : ", ", procs[i].pid);
+            first = 0;
+        }
+    }
+    if (first) fputs(BACKING_EMPTY, out);
+    fputc('\n', out);
+}
+
+void terminate(int t, int p) {
+    int hs = 0, he = 0;
+    procs[p].finished = 1;
+    procs[p].remaining = 0;
+    free_proc(p, &hs, &he);      // Mo Hassan's function: frees and merges, returns the merged hole
+    procs[p].in_ram = 0;
+    log_term(t, p, hs, he);      // Momen's helper prints the termination/hole line
+}
 
 /* ===== role 2 - mohsen: scheduling ===== */
 
