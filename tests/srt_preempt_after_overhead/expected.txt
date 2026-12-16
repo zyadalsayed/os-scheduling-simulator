@@ -1,0 +1,36 @@
+T0 to T2: CPU idle, swap in P1 (20 KB) to [20-40]
+T2: Memory map before P1 executes
+    [0-20] OS 20 KB
+    [20-40] P1 20 KB
+    [40-100] Hole 60 KB
+    Backing store: P2 20 KB
+T2 to T3: P1 executing in [20-40]
+T3 to T4: CPU idle, context switch from P1 to P2
+T4 to T6: CPU idle, swap in P2 (20 KB) to [40-60]
+T6: Memory map before P2 executes
+    [0-20] OS 20 KB
+    [20-40] P1 20 KB
+    [40-60] P2 20 KB
+    [60-100] Hole 40 KB
+    Backing store: P3 20 KB
+T6 to T8: P2 executing in [40-60]
+T8: P2 terminated, [40-60] freed, hole is now [40-100]
+T8 to T9: CPU idle, context switch from P2 to P3
+T9 to T11: CPU idle, swap in P3 (20 KB) to [40-60]
+T11: Memory map before P3 executes
+    [0-20] OS 20 KB
+    [20-40] P1 20 KB
+    [40-60] P3 20 KB
+    [60-100] Hole 40 KB
+    Backing store: empty
+T11 to T15: P3 executing in [40-60]
+T15: P3 terminated, [40-60] freed, hole is now [40-100]
+T15 to T16: CPU idle, context switch from P3 to P1
+T16: Memory map before P1 executes
+    [0-20] OS 20 KB
+    [20-40] P1 20 KB
+    [40-100] Hole 60 KB
+    Backing store: empty
+T16 to T21: P1 executing in [20-40]
+T21: P1 terminated, [20-40] freed, hole is now [20-100]
+CPU utilization = 12/21 = 57.14%
