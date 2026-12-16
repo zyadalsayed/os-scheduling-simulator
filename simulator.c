@@ -167,11 +167,93 @@ void log_util(int exec_time, int end_time) {
 
 /* ===== role 4 - mo hassan: memory ===== */
 
-void mem_init(void) {}                                     // os block + one big hole
-int find_hole(int size) { (void)size; return -1; }        // first hole that fits, -1 if none
-void place(int p, int b) { (void)p; (void)b; }             // put p at the start of hole b
-void free_proc(int p, int *hole_start, int *hole_end) {    // free + merge, gives the merged hole
-    (void)p; *hole_start = 0; *hole_end = 0;
+void mem_init(void) {
+    mem[0].start = 0;
+    mem[0].size = cfg.os_size;
+    mem[0].owner = -2;
+    nblocks = 1;
+
+    if (cfg.ram_size > cfg.os_size) {
+        mem[1].start = cfg.os_size;
+        mem[1].size = cfg.ram_size - cfg.os_size;
+        mem[1].owner = -1;
+        nblocks = 2;
+    }
+}
+
+int find_hole(int size) {
+    for (int i = 0; i < nblocks; i++) {
+        if (mem[i].owner == -1 && mem[i].size >= size) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void place(int p, int b) {
+    if (p < 0 || p >= MAX_PROCS || b < 0 || b >= nblocks) return;
+    if (mem[b].owner != -1 || mem[b].size < procs[p].mem_kb) return;
+
+    int need = procs[p].mem_kb;
+    int leftover = mem[b].size - need;
+
+    if (leftover > 0) {
+        if (nblocks >= MAX_BLOCKS) return;
+        for (int i = nblocks; i > b + 1; i--) {
+            mem[i] = mem[i - 1];
+        }
+        mem[b + 1].start = mem[b].start + need;
+        mem[b + 1].size = leftover;
+        mem[b + 1].owner = -1;
+        nblocks++;
+    }
+
+    mem[b].size = need;
+    mem[b].owner = p;
+
+    procs[p].in_ram = 1;
+    procs[p].start = mem[b].start;
+}
+
+void free_proc(int p, int *hole_start, int *hole_end) {
+    int b = -1;
+    if (p >= 0 && p < MAX_PROCS) {
+        for (int i = 0; i < nblocks; i++) {
+            if (mem[i].owner == p) {
+                b = i;
+                break;
+            }
+        }
+    }
+    if (b == -1) {
+        if (p >= 0 && p < MAX_PROCS) procs[p].in_ram = 0;
+        if (hole_start) *hole_start = 0;
+        if (hole_end) *hole_end = 0;
+        return;
+    }
+
+    mem[b].owner = -1;
+    procs[p].in_ram = 0;
+
+    if (b + 1 < nblocks && mem[b + 1].owner == -1) {
+        mem[b].size += mem[b + 1].size;
+        for (int i = b + 1; i < nblocks - 1; i++) {
+            mem[i] = mem[i + 1];
+        }
+        nblocks--;
+    }
+
+    if (b > 0 && mem[b - 1].owner == -1) {
+        mem[b - 1].size += mem[b].size;
+        for (int i = b; i < nblocks - 1; i++) {
+            mem[i] = mem[i + 1];
+        }
+        nblocks--;
+        b--;
+    }
+
+    if (hole_start) *hole_start = mem[b].start;
+    if (hole_end) *hole_end = mem[b].start + mem[b].size;
 }
 
 /* ===== role 5 - zyad: swapping ===== */
@@ -216,29 +298,96 @@ int pick_next(const int *skip) {
 // 0 if ran < 1 (a dispatched process always gets at least 1 unit after overhead),
 // else 1 if some ready process beats running (shorter remaining / smaller priority number;
 // a tie never preempts, running arrived first)
-int should_preempt(int running, int ran) { (void)running; (void)ran; return 0; }
+int should_preempt(int running, int ran) {
+    int i, beats;
 
+    if (ran < 1) return 0;
+
+    if (cfg.algorithm != SRT && cfg.algorithm != PREEMPTIVE_PRIORITY)
+        return 0;
+
+    for (i = 0; i < nprocs; i++) {
+        if (i == running || !procs[i].arrived || procs[i].finished)
+            continue;
+
+        if (cfg.algorithm == SRT)
+            beats = procs[i].remaining < procs[running].remaining;
+
+        else
+            beats = procs[i].priority < procs[running].priority;
+
+        if (beats && can_load(i)) return 1;
+    }
+    return 0;
+}
 /* ===== role 3 - omar: round robin ===== */
 // all the rr rules live here, the engine just calls these when algorithm == RR
 
 // the queue itself (rq[] and rq_len at the top)
-void rq_push(int p) { (void)p; }                          // add to the back
-void rq_remove(int p) { (void)p; }                        // take out wherever it is, keep the rest in order
-int rq_first(const int *skip) { (void)skip; return -1; }  // first in queue not skipped, -1 if none
+void rq_push(int p) {                                      // add to the back
+    for (int i = 0; i < rq_len; i++) {
+        if (rq[i] == p) return;
+    }
+    if (rq_len < MAX_PROCS) {
+        rq[rq_len++] = p;
+    }
+}
+
+void rq_remove(int p) {                                    // take out wherever it is, keep the rest in order
+    for (int i = 0; i < rq_len; i++) {
+        if (rq[i] == p) {
+            for (int j = i; j < rq_len - 1; j++) {
+                rq[j] = rq[j + 1];
+            }
+            rq_len--;
+            return;
+        }
+    }
+}
+
+int rq_first(const int *skip) {                            // first in queue not skipped, -1 if none
+    for (int i = 0; i < rq_len; i++) {
+        int p = rq[i];
+        if (!skip || !skip[p]) {
+            return p;
+        }
+    }
+    return -1;
+}
 
 // engine calls this every time unit t, even during context switch / swap,
 // pushes every process whose arrival == t to the back of the queue
-void rr_arrivals(int t) { (void)t; }
+void rr_arrivals(int t) {
+    for (int i = 0; i < nprocs; i++) {
+        if (procs[i].arrival == t) {
+            procs[i].arrived = 1;
+            rq_push(i);
+        }
+    }
+}
 
 // how long p runs this turn: min(quantum, remaining). overhead never counts
-int rr_slice(int p) { (void)p; return 0; }
+int rr_slice(int p) {
+    if (procs[p].remaining < cfg.time_quantum) {
+        return procs[p].remaining;
+    }
+    return cfg.time_quantum;
+}
 
 // p's quantum ended at t and it still has time left:
 // push p back first, THEN the ones arriving exactly at t (they go behind it).
 // engine does NOT call rr_arrivals(t) itself for this t.
 // returns 1 if nobody else is waiting -> p just keeps going, no context switch
 // (engine still prints a new memory map + new execution line)
-int rr_quantum_end(int p, int t) { (void)p; (void)t; return 0; }
+int rr_quantum_end(int p, int t) {
+    rq_push(p);
+    rr_arrivals(t);
+    if (rq[0] == p) {
+        rq_remove(p);
+        return 1;
+    }
+    return 0;
+}
 
 /* ===== role 1 - mo amr: engine ===== */
 
