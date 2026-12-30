@@ -36,7 +36,7 @@ typedef struct {
     int owner;        // process index, -1 = hole, -2 = os
 } MemBlock;
 
-// shared state, everyone reads these
+// shared state
 Config cfg;
 Process procs[MAX_PROCS];   // in arrival order, a process = its index here
 int nprocs = 0;
@@ -49,7 +49,7 @@ int now = 0;
 
 static int ceil_div(int a, int b) { return (a + b - 1) / b; }
 
-/* ===== role 6 - momen: input/output ===== */
+/* ===== input and output ===== */
 
 int load_config(const char *path) {                        // fills cfg, 0 = ok
     FILE *f = fopen(path, "r");
@@ -166,7 +166,7 @@ void log_util(int exec_time, int end_time) {
     fprintf(out, "CPU utilization = %d/%d = %.2f%%\n", exec_time, end_time, util);
 }
 
-/* ===== role 4 - mo hassan: memory ===== */
+/* ===== memory ===== */
 
 void mem_init(void) {
     mem[0].start = 0;
@@ -257,7 +257,7 @@ void free_proc(int p, int *hole_start, int *hole_end) {
     if (hole_end) *hole_end = mem[b].start + mem[b].size;
 }
 
-/* ===== role 5 - zyad: swapping ===== */
+/* ===== swapping ===== */
 
 // best valid victim for p, -1 if none
 int find_victim(int p) {
@@ -313,7 +313,7 @@ int load_proc(int p, int t) {
     return time;
 }
 
-/* ===== role 8 - ahmed: memory map + termination ===== */
+/* ===== memory map and termination ===== */
 #define FMT_MAP_HEADER  "T%d: Memory map before %s executes\n"
 #define FMT_MAP_OS      "    [%d-%d] OS %d KB\n"
 #define FMT_MAP_PROC    "    [%d-%d] %s %d KB\n"
@@ -352,12 +352,12 @@ void terminate(int t, int p) {
     int hs = 0, he = 0;
     procs[p].finished = 1;
     procs[p].remaining = 0;
-    free_proc(p, &hs, &he);      // Mo Hassan's function: frees and merges, returns the merged hole
+    free_proc(p, &hs, &he);      // frees and merges, returns the merged hole
     procs[p].in_ram = 0;
-    log_term(t, p, hs, he);      // Momen's helper prints the termination/hole line
+    log_term(t, p, hs, he);
 }
 
-/* ===== role 2 - mohsen: scheduling ===== */
+/* ===== scheduling ===== */
 
 // next process for fcfs/sjf/srt/priority/preemptive priority
 // skip[i] = 1 means ignore process i this round, -1 if nothing ready
@@ -382,7 +382,7 @@ int pick_next(const int *skip) {
     return best; 
 }
 
-/* ===== role 7 - anas: preemption ===== */
+/* ===== preemption ===== */
 
 // srt/pprio only. ran = how many units running has executed since it was dispatched.
 // 0 if ran < 1 (a dispatched process always gets at least 1 unit after overhead),
@@ -410,7 +410,7 @@ int should_preempt(int running, int ran) {
     }
     return 0;
 }
-/* ===== role 3 - omar: round robin ===== */
+/* ===== round robin ===== */
 // all the rr rules live here, the engine just calls these when algorithm == RR
 
 // the queue itself (rq[] and rq_len at the top)
@@ -479,7 +479,7 @@ int rr_quantum_end(int p, int t) {
     return 0;
 }
 
-/* ===== role 1 - mo amr: engine ===== */
+/* ===== engine ===== */
 
 // main time loop, uses everything above.
 // sets procs[i].arrived = 1 when now reaches its arrival (all algorithms), then for rr also calls rr_arrivals
@@ -647,6 +647,5 @@ int main(int argc, char *argv[]) {
     mem_init();
     run();
     fclose(out);
-    (void)ceil_div;
     return 0;
 }
